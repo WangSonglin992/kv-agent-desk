@@ -15,6 +15,8 @@ import threading
 import time
 from typing import Any
 
+from ..retention import timestamp
+from .antigravity_cli_feed import read_statusline
 from .antigravity_daily import read_today_tokens
 from .antigravity_hooks import read_activity
 from .antigravity_visible_quota import read_visible_quota
@@ -136,6 +138,7 @@ class AntigravityAdapter:
                         servers = runtime.get("servers", [])
                         if self._bridge_without_legacy_auth(servers):
                             result = self._bridge_snapshot(runtime, now)
+                            self._apply_cli_quota(result)
                             self._last_result = result
                             return deepcopy(result)
 
@@ -174,8 +177,43 @@ class AntigravityAdapter:
                     result.update(state="unknown", observed_state="unknown", active_tasks=None, active_tasks_known=False)
                     self._runtime = None
 
+            self._apply_cli_quota(result)
             self._last_result = result
             return deepcopy(result)
+
+    def _apply_cli_quota(self, result: dict[str, Any]) -> None:
+        """Merge only quota and explicit login state from the local CLI feed."""
+        result.pop("cli_authentication_required", None)
+        if self.state_dir is None:
+            return
+        feed = read_statusline(self.state_dir)
+        if feed is None or feed.get("stale"):
+            return
+        if feed.get("authentication_required") is True:
+            result["cli_authentication_required"] = True
+            result["stale"] = True
+            result["detail"] += " Antigravity CLI 请重新登录。"
+        incoming = feed.get("subscription")
+        if not incoming:
+            return
+        current = result["subscription"]
+        observed_at = timestamp(incoming.get("updated_at"))
+        current_at = timestamp(current.get("updated_at"))
+        if observed_at is None or (current_at is not None and current_at >= observed_at):
+            return
+        for window in ("weekly", "five_hour"):
+            reading = incoming.get(window)
+            if isinstance(reading, dict) and reading.get("known") is True:
+                current[window] = deepcopy(reading)
+        current.update(source=incoming["source"], updated_at=incoming["updated_at"])
+        current["quota_windows"] = [deepcopy(current[key]) for key in ("five_hour", "weekly")
+                                    if current.get(key, {}).get("known")]
+        if result.get("source") == "Antigravity desktop telemetry":
+            result["stale"] = (result.get("active_tasks_known") is not True
+                               or not result.get("tokens", {}).get("known")
+                               or len(current["quota_windows"]) < 2
+                               or result.get("cli_authentication_required") is True)
+        result["detail"] += " 额度已通过 CLI Status Line 同步。"
 
     @staticmethod
     def _valid_ports(server: object) -> bool:

@@ -26,6 +26,7 @@ subscriptions.json
 last-good.json
 accounts-last-good.json
 cluster-last-good.json
+antigravity_cli_statusline.json
 last-frame.png
 last-frame-meta.json
 updates.json

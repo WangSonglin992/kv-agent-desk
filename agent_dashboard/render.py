@@ -722,9 +722,11 @@ def _draw_agent_layout(image: Image.Image | None, draw: ImageDraw.ImageDraw, dat
               "tokens_cached", fill=colors["subtle"], font=font(12, scale=scale))
         _draw_footer_windows(draw, data, left, footer_y, right - left, design, metrics, reset_gap=27)
 
-    stale = bool(data.get("stale"))
-    _text(draw, (left, min(y + height + 3, SIZE[1] - 22)), "数据待检查更新" if stale else "",
-          "stale_note", fill=colors["subtle"], font=font(14, scale=scale), visible=stale)
+    login_required = provider == "antigravity" and data.get("cli_authentication_required") is True
+    notice = "Antigravity CLI 请重新登录" if login_required else ("数据待检查更新" if data.get("stale") else "")
+    notice_font = font(14, scale=scale)
+    _text(draw, (left, min(y + height + 3, SIZE[1] - 22)), short(draw, notice, notice_font, right - left),
+          "stale_note", fill=colors["subtle"], font=notice_font, visible=bool(notice))
 
 
 def _draw_agent_classic(image: Image.Image | None, draw: ImageDraw.ImageDraw, data: dict,

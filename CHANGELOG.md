@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.7
+
+- Accept passive Gemini quota updates from a user-started Antigravity CLI's Status Line. Display a discreet login reminder only when the CLI reports authentication.
+- Keep desktop task events and today's Token totals independent from the CLI quota feed.
+
 ## 0.10.6
 
 - Read Gemini quota from the visible Antigravity desktop usage panel. Retain the last reliable values when the panel closes.

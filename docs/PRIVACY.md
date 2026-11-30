@@ -21,6 +21,7 @@ DeepSeek 余额接口的官方说明见 [DeepSeek Get User Balance](https://api-
 - ZCode 额度查询只针对代码中允许的 Z.ai / BigModel 官方 HTTPS 主机；仅在本机当前选择 Coding Plan provider 时尝试。请求至少间隔 60 秒，并拒绝重定向。
 - DeepSeek 余额请求只到官方 HTTPS API，至少间隔 60 秒；每次请求都是只读 GET。
 - Antigravity 的兼容任务与额度请求发往已运行的本机语言服务。新版桌面取数只接收本机 Hook、只读已打开的额度界面并汇总本机日志。额度页读取不会操作窗口。输入输出合计与缓存分开，过期或不可验证的数据标为待更新。仪表盘不启动 Antigravity CLI，不触发登录或模型请求。
+- 可选的 Antigravity CLI Status Line 由用户自己开启的 CLI 调用。接收器将 Gemini 额度窗口、读取时间和明确的认证状态保存为本机摘要，不保存 CLI 输出里的会话内容、路径、Token 统计或账号。只有 CLI 送来认证状态才显示登录提示。
 - 本机控制页通过回环接口提供服务，不向局域网监听，也不会将状态同步到云端。
 - 已安装版本默认后台读取本仓库的 GitHub 稳定 Release 公共更新清单；清单不存在时才查询 GitHub 公开 API。下载仅允许 GitHub 及指定官方资产域名，文件通过 SHA-256 校验后才安装。请求不使用 GitHub 登录或 API Key，不上传设置、订阅或布局；正常自动检查间隔为 24 小时，失败时退避。
 
@@ -37,6 +38,7 @@ DeepSeek 余额接口的官方说明见 [DeepSeek Get User Balance](https://api-
 | `ui-profiles/*.json` | 用户保存或导入且通过校验的界面样式，包含配色、元素位置、字号、字体 ID、粗斜体等外观参数；不包含显示内容或数据绑定。 |
 | `last-frame-meta.json` | 最近画面对应的 UI 标识和样式校验摘要，避免恢复不匹配的外观。 |
 | `last-good.json` | 最近可信 Agent 状态、项目标识、任务计数、Token 汇总、订阅额度及其时间戳。Antigravity 只保存状态/计数和数值用量，不保存任务或 cascade ID、标题、提示词、消息正文或 CSRF。 |
+| `antigravity_cli_statusline.json` | 可选的用户启动 CLI 写入的已筛选 Gemini 额度和认证状态，不含原始 Status Line JSON。 |
 | `accounts-last-good.json` | 两个 DeepSeek 槽位的最近余额、币种、更新时间和状态；不含 API Key。 |
 | `subscriptions.json` | 控制页手动填写的套餐名称、规格与到期日期。 |
 | `last-frame.png` | 最近显示的完整仪表盘画面，约每 30 秒更新一次并在退出时保存。 |

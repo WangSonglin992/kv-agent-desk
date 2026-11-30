@@ -88,6 +88,8 @@ dist\KV-Agent-Desk.exe --preview-only
 
 新版 Antigravity 桌面任务状态可在安装后用 `KV-Agent-Desk.exe --install-antigravity-hooks` 接入。请从实际安装目录运行这条命令。它只在 Antigravity 全局 Hook 配置中添加仪表盘自己的监听项，现有 Hook 保留。仪表盘只观察 Hook 触发后收到的任务。额度可打开桌面端模型选择器中的「查看用量」同步，关掉面板后保留最近读数。仪表盘不会后台启动 `agy.exe`。[Antigravity Hook 文档](https://antigravity.google/docs/hooks)
 
+也可从实际安装目录执行 `KV-Agent-Desk.exe --install-antigravity-statusline`，启用已启动 CLI 的额度同步。该命令保留默认状态行，遇到已有自定义 Status Line 会原样保留配置。之后由你自己启动 Antigravity CLI，仪表盘接收它提供的 Gemini 额度。CLI 仍在认证时，副屏下方显示「Antigravity CLI 请重新登录」。失去连接或缺少更新只会保留最近可信数据。桌面 Hook 与今日 Token 仍使用桌面数据。 [官方 Status Line 文档](https://antigravity.google/docs/cli/statusline/)
+
 ## 设置与本地数据
 
 控制页可调整方向、屏幕画面亮度、USB 输出、自启、ChatGPT 5 小时窗口显示策略和套餐资料。默认自动启动仅登记到当前 Windows 用户的 `Run` 项；应用不会创建系统服务或管理员级开机任务。桌面关闭按钮只会隐藏窗口到托盘，托盘“退出”才会停止应用并释放屏幕接口。
