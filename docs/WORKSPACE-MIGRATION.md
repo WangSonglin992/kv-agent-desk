@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- v0.10.6 接入新版 Antigravity 的桌面 Hook、可见额度面板与今日 Token。已安装到原登记路径，保持不启动 CLI；详情见 `docs/HANDOFF.md`。
+
 - v0.10.5 移除 Antigravity CLI 后台查询，避免登录失效后反复打开授权页。新版 Antigravity 的任务、累计 Token 和 Gemini 额度仍需可验证的桌面来源。参见 `docs/HANDOFF.md`。
 
 以下为 v0.10.3 集群面板的验收记录。
