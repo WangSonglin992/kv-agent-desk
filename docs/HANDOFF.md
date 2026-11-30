@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- 2026-11-30 已发布并安装 [v0.10.7](https://github.com/WangSonglin992/kv-agent-desk/releases/tag/v0.10.7)，功能源码 `6d72f69397d485f0a1339dc5c2e02fd5d7324fcc`。Windows CI `46359294014` 通过。本机已注册 CLI Status Line，保留原设置。安装版用隔离模拟数据验证了两个额度窗口、认证提示及恢复清除，未启动真实 CLI。真实数据由用户自己打开的 CLI 送入。桌面任务和今日 Token 沿用 v0.10.6 路径。
+
 - 2026-11-30 已发布并安装 [v0.10.6](https://github.com/WangSonglin992/kv-agent-desk/releases/tag/v0.10.6)，功能源码 `6104d34c186927de2f624284cdcd53608b77e53c`。Windows CI `46357379446` 通过。本机已验证今日 Token、可见 Gemini 额度的两个窗口和重置时间、已打包 Hook 的模拟开始/完成事件、设置与样式保留，以及 USB 连接。任务 Hook 需要实际桌面会话执行后才有事件。
 - 新版桌面额度来自已打开的「查看用量」面板，关闭后保留最近读数。任务 Hook 单独注册，今日 Token 从带日期的已完成本机日志记录汇总。仍不启动 Antigravity CLI。CLI Status Line 是单独的可选接入方向，当前版本未配置或启用。
 
