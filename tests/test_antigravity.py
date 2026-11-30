@@ -321,7 +321,7 @@ class AntigravityAdapterTests(unittest.TestCase):
         summary.assert_called_once_with([legacy_server])
         legacy.assert_not_called()
         activity.assert_called_once_with([legacy_server])
-        usage.assert_called_once_with([legacy_server], 100.0)
+        usage.assert_called_once_with(100.0)
         self.assertEqual(result["active_tasks"], 1)
         self.assertTrue(result["subscription"]["five_hour"]["known"])
         self.assertTrue(result["subscription"]["weekly"]["known"])
@@ -359,7 +359,7 @@ class AntigravityAdapterTests(unittest.TestCase):
         self.assertTrue(unavailable["available"])
         self.assertEqual(unavailable["state"], "unknown")
         self.assertTrue(unavailable["stale"])
-        self.assertIn("新版 Antigravity 桌面认证", unavailable["detail"])
+        self.assertIn("等待 Antigravity 桌面数据", unavailable["detail"])
         self.assertFalse(unavailable["subscription"]["five_hour"]["known"])
         self.assertFalse(unavailable["subscription"]["weekly"]["known"])
 
@@ -368,7 +368,7 @@ class AntigravityAdapterTests(unittest.TestCase):
             "provider": "antigravity", "name": "Antigravity", "available": True,
             "state": "working", "state_label": "工作中", "observed_state": "working",
             "updated_at": previous_time.isoformat(), "active_tasks": 2, "active_tasks_known": True,
-            "tokens": {"known": True, "total": 1200, "scope": "cumulative"},
+            "tokens": {"known": True, "total": 1200, "scope": "today", "date": "2026-11-30"},
             "subscription": {
                 "updated_at": previous_time.isoformat(),
                 "five_hour": {"known": True, "remaining_percent": 82},

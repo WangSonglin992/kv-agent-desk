@@ -55,6 +55,11 @@ class LastGoodStore:
         previous = self.values.get(key, {})
         result = deepcopy(current)
         retained = []
+        # A legacy Antigravity snapshot held all-time Tokens. It cannot serve
+        # as the last observation of the new local-day counter.
+        if (key == "antigravity" and (current.get("tokens") or {}).get("scope") == "today"
+                and (previous.get("tokens") or {}).get("scope") != "today"):
+            previous = {field: value for field, value in previous.items() if field != "tokens"}
         seen = timestamp(current.get("updated_at"))
         previous_seen = timestamp(previous.get("updated_at"))
         older = bool(seen and previous_seen and seen < previous_seen)

@@ -15,17 +15,21 @@ import threading
 import time
 from typing import Any
 
+from .antigravity_daily import read_today_tokens
+from .antigravity_hooks import read_activity
+from .antigravity_visible_quota import read_visible_quota
+
 
 _MIN_REFRESH_SECONDS = 60.0
 _ACTIVITY_REFRESH_SECONDS = 2.0
 _RUNTIME_REFRESH_SECONDS = 10.0
 _BRIDGE_RECHECK_SECONDS = _MIN_REFRESH_SECONDS
 _USAGE_REFRESH_SECONDS = 15.0
+_VISIBLE_QUOTA_SECONDS = 5.0
 _MAX_RESPONSE_BYTES = 1024 * 1024
 _RPC_PATH = "/exa.language_server_pb.LanguageServerService/GetUserStatus"
 _SUMMARY_RPC_PATH = "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary"
 _ACTIVITY_RPC_PATH = "/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories"
-_USAGE_RPC_PATH = "/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata"
 _REQUEST_BODY = json.dumps(
     {
         "metadata": {
@@ -45,8 +49,10 @@ _DISCOVERY_SCRIPT = r'''
 $root = [IO.Path]::GetFullPath($env:AGENT_ANTIGRAVITY_ROOT)
 $appExe = [IO.Path]::GetFullPath((Join-Path $root 'Antigravity.exe'))
 $serverExe = [IO.Path]::GetFullPath((Join-Path $root 'resources\bin\language_server.exe'))
-$items = Get-CimInstance -ClassName Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -Property Name,ProcessId,ExecutablePath,CommandLine -ErrorAction Stop
-$appRunning = [bool](@($items | Where-Object { $_.Name -eq 'Antigravity.exe' -and $_.ExecutablePath -eq $appExe }).Count)
+$items = Get-CimInstance -ClassName Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -Property Name,ProcessId,ExecutablePath,CommandLine,CreationDate -ErrorAction Stop
+$apps = @($items | Where-Object { $_.Name -eq 'Antigravity.exe' -and $_.ExecutablePath -eq $appExe })
+$appStart = $apps | Where-Object CreationDate | Sort-Object CreationDate | Select-Object -First 1
+$startedAt = if ($appStart) { $appStart.CreationDate.ToUniversalTime().ToString('o') } else { $null }
 $servers = @()
 foreach ($item in @($items | Where-Object { $_.Name -eq 'language_server.exe' -and $_.ExecutablePath -eq $serverExe })) {
     $match = [regex]::Match($item.CommandLine, '--csrf_token(?:=|\s+)(?:"([^"]+)"|(\S+))')
@@ -57,7 +63,7 @@ foreach ($item in @($items | Where-Object { $_.Name -eq 'language_server.exe' -a
         Select-Object -ExpandProperty LocalPort -Unique)
     $servers += [ordered]@{ csrf = $csrf; bridge_token_from_stdin = $bridgeTokenFromStdin; ports = $ports }
 }
-[ordered]@{ app_running = $appRunning; servers = @($servers) } | ConvertTo-Json -Compress -Depth 5
+[ordered]@{ app_running = [bool]$apps.Count; app_started_at = $startedAt; servers = @($servers) } | ConvertTo-Json -Compress -Depth 5
 '''
 
 
@@ -69,10 +75,13 @@ class AntigravityAdapter:
     loopback listeners owned by that exact executable.
     """
 
-    def __init__(self, root: Path | str | None = None):
+    def __init__(self, root: Path | str | None = None, *, state_dir: Path | None = None):
         local_app_data = os.environ.get("LOCALAPPDATA")
         self.local_app_data = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
         self.root = Path(root).expanduser() if root is not None else self.local_app_data / "Programs" / "antigravity"
+        self.state_dir = state_dir
+        self.brain_dir = (Path.home() / ".gemini" / "antigravity" / "brain"
+                          if root is None or state_dir is not None else None)
         self._lock = threading.Lock()
         self._last_attempt: float | None = None
         self._last_quota_attempt: float | None = None
@@ -82,6 +91,9 @@ class AntigravityAdapter:
         self._last_usage_attempt: float | None = None
         self._usage_result: dict[str, Any] | None = None
         self._usage_thread: threading.Thread | None = None
+        self._visible_quota: dict[str, Any] | None = None
+        self._visible_quota_thread: threading.Thread | None = None
+        self._last_visible_quota_attempt: float | None = None
         self._last_result: dict[str, Any] | None = None
 
     def collect(self) -> dict[str, Any]:
@@ -123,7 +135,7 @@ class AntigravityAdapter:
                     else:
                         servers = runtime.get("servers", [])
                         if self._bridge_without_legacy_auth(servers):
-                            result = self._bridge_unavailable_snapshot()
+                            result = self._bridge_snapshot(runtime, now)
                             self._last_result = result
                             return deepcopy(result)
 
@@ -153,13 +165,10 @@ class AntigravityAdapter:
                             result["updated_at"] = (self._last_result or {}).get("updated_at")
                         if "GetAllCascadeTrajectories" not in result["source"]:
                             result["source"] += "; GetAllCascadeTrajectories localhost RPC"
-                        self._start_usage_refresh(servers, now)
-                        result["tokens"] = deepcopy(self._usage_result or {
-                            "known": False, "total": None, "scope": "cumulative"})
+                        self._start_usage_refresh(now)
+                        result["tokens"] = self._today_usage()
                         if self._usage_result is not None and not self._usage_result.get("known"):
                             result["stale"] = True
-                        if "GetCascadeTrajectoryGeneratorMetadata" not in result["source"]:
-                            result["source"] += "; GetCascadeTrajectoryGeneratorMetadata localhost RPC"
                 except Exception:
                     result = self._failure_snapshot()
                     result.update(state="unknown", observed_state="unknown", active_tasks=None, active_tasks_known=False)
@@ -201,106 +210,85 @@ class AntigravityAdapter:
             observed_state="unknown",
             state_label="数据待更新",
             stale=True,
-            detail=("检测到新版 Antigravity 桌面认证；此版本无法通过受支持的本地接口读取数据，"
-                    "额度、任务和 Token 暂不可更新。"),
+            detail="等待 Antigravity 桌面数据。",
             source="Antigravity newer desktop bridge",
         )
 
-    def _start_usage_refresh(self, servers: object, now: float) -> None:
+    def _bridge_snapshot(self, runtime: dict, now: float) -> dict[str, Any]:
+        result = self._bridge_unavailable_snapshot()
+        # No desktop telemetry actions are taken by demo or isolated adapters.
+        if self.state_dir is None:
+            return result
+        self._start_usage_refresh(now)
+        self._start_visible_quota_refresh(now)
+        started_at = None
+        value = runtime.get("app_started_at")
+        if isinstance(value, str):
+            try:
+                started_at = datetime.fromisoformat(value)
+            except ValueError:
+                pass
+        activity = read_activity(self.state_dir, not_before=started_at)
+        if activity is not None:
+            result.update(activity)
+        quota = self._visible_quota
+        if quota is not None:
+            result["subscription"].update(deepcopy(quota))
+        result["tokens"] = self._today_usage()
+        activity_known = activity is not None and activity.get("active_tasks_known") is True
+        result["stale"] = not activity_known or quota is None or not result["tokens"]["known"]
+        task_detail = "任务状态来自桌面 Hook。" if activity_known else "等待桌面任务事件。"
+        quota_detail = "额度来自桌面查看用量面板。" if quota else "打开 Antigravity 的查看用量可同步额度。"
+        result["detail"] = task_detail + quota_detail
+        result["source"] = "Antigravity desktop telemetry"
+        return result
+
+    def _start_visible_quota_refresh(self, now: float) -> None:
+        if self._visible_quota_thread is not None and self._visible_quota_thread.is_alive():
+            return
+        if (self._last_visible_quota_attempt is not None
+                and now - self._last_visible_quota_attempt < _VISIBLE_QUOTA_SECONDS):
+            return
+        self._last_visible_quota_attempt = now
+
+        def refresh() -> None:
+            try:
+                quota = read_visible_quota(self.root / "Antigravity.exe")
+            except Exception:
+                return
+            if quota is not None:
+                with self._lock:
+                    self._visible_quota = quota
+
+        self._visible_quota_thread = threading.Thread(target=refresh, daemon=True, name="antigravity-visible-quota")
+        self._visible_quota_thread.start()
+
+    def _today_usage(self) -> dict[str, Any]:
+        day = datetime.now().astimezone().date().isoformat()
+        if self._usage_result is not None and self._usage_result.get("date") == day:
+            return deepcopy(self._usage_result)
+        return {"known": False, "total": None, "scope": "today", "date": day}
+
+    def _start_usage_refresh(self, now: float) -> None:
+        if self.brain_dir is None:
+            return
         if self._usage_thread is not None and self._usage_thread.is_alive():
             return
         if self._last_usage_attempt is not None and now - self._last_usage_attempt < _USAGE_REFRESH_SECONDS:
             return
         self._last_usage_attempt = now
-        candidates = deepcopy(servers)
+        brain_dir = self.brain_dir
 
         def refresh() -> None:
             try:
-                result = self._fetch_tokens(candidates)
+                result = read_today_tokens(brain_dir)
             except Exception:
-                result = {"known": False, "total": None, "scope": "cumulative"}
+                result = {"known": False, "total": None, "scope": "today"}
             with self._lock:
                 self._usage_result = result
 
         self._usage_thread = threading.Thread(target=refresh, daemon=True, name="antigravity-usage")
         self._usage_thread.start()
-
-    @staticmethod
-    def _token_count(value: object) -> int:
-        if type(value) is int and 0 <= value <= 2**64 - 1:
-            return value
-        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,20}", value):
-            count = int(value)
-            if count <= 2**64 - 1:
-                return count
-        raise ValueError("invalid token count")
-
-    @classmethod
-    def _fetch_tokens(cls, servers: object) -> dict[str, Any]:
-        if not isinstance(servers, list) or not servers:
-            raise RuntimeError("usage server unavailable")
-        # Include child trajectories for consumption, while activity counts
-        # only parent tasks. IDs are temporary deduplication keys, never saved.
-        owners = {}
-        for server in servers:
-            payload = cls._fetch_local_rpc([server], _ACTIVITY_RPC_PATH, b'{"excludeSubtrajectories":false}')
-            if not payload:
-                summaries = {}
-            else:
-                summaries = payload.get("trajectorySummaries")
-            if not isinstance(summaries, dict):
-                raise ValueError("usage trajectory map missing")
-            for identity in summaries:
-                if not isinstance(identity, str) or not identity:
-                    raise ValueError("invalid usage trajectory")
-                owners.setdefault(identity, server)
-        if not owners:
-            raise ValueError("usage trajectories unavailable")
-        if len(owners) > 128:
-            raise ValueError("usage trajectory limit exceeded")
-
-        records = {}
-        requests = 0
-        for identity, server in owners.items():
-            offset = 0
-            while True:
-                requests += 1
-                if requests > 256:
-                    raise ValueError("usage request limit exceeded")
-                body = json.dumps({"cascadeId": identity, "generatorMetadataOffset": offset,
-                                   "includeMessages": False}, separators=(",", ":")).encode("utf-8")
-                payload = cls._fetch_local_rpc([server], _USAGE_RPC_PATH, body)
-                page = payload.get("generatorMetadata", []) if not payload or "generatorMetadata" in payload else None
-                if not isinstance(page, list):
-                    raise ValueError("usage metadata missing")
-                if not page:
-                    break
-                if offset + len(page) > 8192:
-                    raise ValueError("usage metadata limit exceeded")
-                for index, entry in enumerate(page):
-                    if not isinstance(entry, dict):
-                        raise ValueError("invalid generator metadata")
-                    model = entry.get("chatModel")
-                    if not isinstance(model, dict):
-                        continue
-                    usage = model.get("usage")
-                    if not isinstance(usage, dict) or not any(
-                            key in usage for key in ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens")):
-                        continue
-                    counts = tuple(cls._token_count(usage.get(key, 0)) for key in
-                                   ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "thinkingOutputTokens"))
-                    message = usage.get("messageId")
-                    key = ("message", message) if isinstance(message, str) and message else ("generator", identity, offset + index)
-                    if key in records and records[key] != counts:
-                        raise ValueError("conflicting usage metadata")
-                    records[key] = counts
-                offset += len(page)
-        if owners and not records:
-            raise ValueError("usage counts unavailable")
-        totals = [sum(counts[index] for counts in records.values()) for index in range(5)]
-        return {"known": True, "scope": "cumulative", "input": totals[0], "output": totals[1],
-                "cached": totals[2], "cache_write": totals[3], "reasoning": totals[4],
-                "total": totals[0] + totals[1]}
 
     @classmethod
     def _trajectory_statuses(cls, payload: object) -> dict[str, str]:
@@ -732,7 +720,7 @@ class AntigravityAdapter:
                 "cached": None,
                 "reasoning": None,
                 "total": None,
-                "scope": "unknown",
+                "scope": "today",
                 "known": False,
             },
             "subscription": {

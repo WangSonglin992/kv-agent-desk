@@ -129,6 +129,74 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(subscription["quota_windows"][1]["window"], "weekly")
         self.assertEqual(subscription["quota_windows"][1]["remaining_percent"], 39)
 
+    def test_antigravity_today_tokens_do_not_reuse_a_legacy_cumulative_total(self):
+        store = LastGoodStore()
+        legacy = dict(
+            self.good,
+            provider="antigravity",
+            name="Antigravity",
+            tokens={"known": True, "scope": "cumulative", "total": 9000},
+        )
+        store.merge(legacy, self.now)
+
+        today = {
+            "known": True,
+            "scope": "today",
+            "date": self.now.date().isoformat(),
+            "input": 8,
+            "output": 3,
+            "cached": 5,
+            "total": 11,
+        }
+        incoming = dict(
+            self.good,
+            provider="antigravity",
+            name="Antigravity",
+            updated_at=(self.now - timedelta(minutes=1)).isoformat(),
+            tokens=today,
+        )
+        result = store.merge(incoming, self.now + timedelta(minutes=1))
+
+        self.assertEqual(result["tokens"]["scope"], "today")
+        self.assertEqual(result["tokens"]["date"], self.now.date().isoformat())
+        self.assertEqual(result["tokens"]["total"], 11)
+        self.assertNotIn("tokens", result["retained_fields"])
+
+    def test_antigravity_unknown_scan_retains_compatible_daily_total_and_original_date(self):
+        store = LastGoodStore()
+        daily = {
+            "known": True,
+            "scope": "today",
+            "date": self.now.date().isoformat(),
+            "input": 8,
+            "output": 3,
+            "cached": 5,
+            "total": 11,
+        }
+        store.merge(dict(
+            self.good,
+            provider="antigravity",
+            name="Antigravity",
+            tokens=daily,
+        ), self.now)
+
+        next_day = self.now + timedelta(days=1)
+        unknown = dict(
+            self.good,
+            provider="antigravity",
+            name="Antigravity",
+            updated_at=next_day.isoformat(),
+            stale=True,
+            tokens={"known": False, "scope": "today", "date": next_day.date().isoformat()},
+        )
+        result = store.merge(unknown, next_day)
+
+        self.assertEqual(result["tokens"]["scope"], "today")
+        self.assertEqual(result["tokens"]["date"], self.now.date().isoformat())
+        self.assertEqual(result["tokens"]["total"], 11)
+        self.assertTrue(result["tokens"]["retained"])
+        self.assertIn("tokens", result["retained_fields"])
+
 
 if __name__ == "__main__":
     unittest.main()

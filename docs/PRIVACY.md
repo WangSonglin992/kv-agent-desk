@@ -9,7 +9,7 @@ KV Agent Desk 在本机读取 Agent 状态并生成屏幕画面。它没有遥�
 | Codex | 本地 session JSONL 中的生命周期、任务状态和 Token 统计事件 | 推导状态、进行中任务数、当日 Token 与已观察到的额度窗口。适配器不调用 Codex 账户 API，也不读取认证令牌。 |
 | ZCode | 本地 SQLite 数据库中的会话、工具/轮次状态和请求级 Token 统计 | 生成工作状态、任务数和当日 Token。数据库以 SQLite 只读模式打开；适配器不读消息正文或工具参数。 |
 | ZCode Coding Plan | 当前选中的套餐 provider 配置中的 API Key 与服务地址 | 仅在已识别的官方 HTTPS 来源上，以额度/订阅 GET 请求获取使用百分比、重置时间和套餐元数据；不向未识别来源发送 Key，不跟随重定向。 |
-| Antigravity | 已运行的官方客户端进程信息、本机 language server 的端口/CSRF 值（仅内存中）；使用 `excludeSubtrajectories=true` 获取的父级任务状态摘要；使用 `includeMessages=false` 获取的 Generator Metadata | 约每 2 秒读取并跨窗口按父级任务去重，约每 15 秒读取本机会话的数值 Token 用量，约每 60 秒读取额度摘要。只保留状态、计数、时间戳及 input/output/cache 数值；不保存任务或 cascade ID、标题、提示词、消息正文或 CSRF。 |
+| Antigravity | 兼容的本机语言服务、已显式配置的桌面 Hook、可见的「查看用量」面板、本机日志中已完成响应的时间戳和输入/输出/缓存计数 | 统计任务状态和本机今日 Token，显示 Gemini 5 小时及周额度。Hook 只保留不可逆会话标识摘要、状态和时间，加总用量后丢弃日志记录。原始会话标识、标题、提示词、消息内容、文件路径和认证数据不写入仪表盘历史。 |
 | DeepSeek | 仅指定的 `DeepSeek_public`、`DeepSeek_personal` 环境变量或对应 Windows Environment 注册表值 | 将账户 Key 放在 HTTPS 请求头中调用 DeepSeek 官方余额 GET 接口，读取余额与币种。Key 不放入 URL、命令行、日志或应用缓存，也不用于推理。 |
 | 手动订阅资料 | 控制页填写的套餐名、规格和到期日期 | 在本机补充无法自动读取的套餐资料并显示在对应 Agent 卡片中。 |
 
@@ -20,7 +20,7 @@ DeepSeek 余额接口的官方说明见 [DeepSeek Get User Balance](https://api-
 - Codex 数据从本地文件读取，不联网。
 - ZCode 额度查询只针对代码中允许的 Z.ai / BigModel 官方 HTTPS 主机；仅在本机当前选择 Coding Plan provider 时尝试。请求至少间隔 60 秒，并拒绝重定向。
 - DeepSeek 余额请求只到官方 HTTPS API，至少间隔 60 秒；每次请求都是只读 GET。
-- Antigravity 的任务状态、`includeMessages=false` Generator Metadata 与额度请求发往兼容且正在运行的本机 language server，分别约每 2 秒、15 秒和 60 秒读取。本地 usage 只读取 input/output/cache 数值，显示总数为输入加输出，缓存计数单列。桌面接口不兼容时，任务、累计 Token 与额度继续显示最近可信记录及待更新提示。v0.10.5 起，仪表盘不启动 Antigravity CLI、不发起登录或模型推理。
+- Antigravity 的兼容任务与额度请求发往已运行的本机语言服务。新版桌面取数只接收本机 Hook、只读已打开的额度界面并汇总本机日志。额度页读取不会操作窗口。输入输出合计与缓存分开，过期或不可验证的数据标为待更新。仪表盘不启动 Antigravity CLI，不触发登录或模型请求。
 - 本机控制页通过回环接口提供服务，不向局域网监听，也不会将状态同步到云端。
 - 已安装版本默认后台读取本仓库的 GitHub 稳定 Release 公共更新清单；清单不存在时才查询 GitHub 公开 API。下载仅允许 GitHub 及指定官方资产域名，文件通过 SHA-256 校验后才安装。请求不使用 GitHub 登录或 API Key，不上传设置、订阅或布局；正常自动检查间隔为 24 小时，失败时退避。
 

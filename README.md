@@ -11,7 +11,7 @@ KV Agent Desk 是面向 Windows 的本地 AI Agent 仪表盘，可将 Thermalrig
 - **KV 9.16 LCD 输出**：通过 Windows 自带 WinUSB 接口写入设备，不安装第三方 USB DLL，也不更换设备驱动。逻辑画布为 1920 × 480；当前公开协议资料将 9.16 屏的传输图像识别为 1920 × 462，因此默认按 1920 × 462 发送。若你的屏幕固件使用 480 高度，可在启动参数中试用 `--lcd-height 480`。
 - **Codex / ChatGPT**：读取本机 Codex 会话记录，显示可靠时的工作状态、进行中任务数、当日 Token 和额度窗口。5 小时与周额度依据本机实际记录；无法读取时额度保持未知。若账户确实没有 5 小时窗口，可在控制页勾选“ChatGPT 无5小时限额”，此个人设置会将该窗口显示为 100%。
 - **ZCode**：只读本地会话数据库，显示可靠时的工作状态、进行中任务数、当日 Token；对于当前选中的官方 Coding Plan，尝试读取额度、套餐信息和重置时间。
-- **Antigravity / Gemini**：从已运行的本机 language server 查询 Gemini 共享额度组，分别展示 5 小时、周剩余额度与重置时间；额度约每 60 秒独立刷新。任务状态约每 2 秒读取一次，请求排除子轨迹，并跨窗口按父级任务去重；来源确认任务完成后，0 个进行中任务是可信值。每约 15 秒后台读取 `includeMessages=false` 的 Generator Metadata，只累计已读取本机会话的数值用量，显示为“累计 TOKENS”，不代表当日消耗；总数按输入加输出显示，缓存用量单独列出、不重复加进总数。Claude/GPT 额度组不参与面板；旧接口未报告的窗口保持未知或保留最近可信值。
+- **Antigravity / Gemini**：支持桌面任务状态、今日 Token 和 Gemini 的 5 小时与周额度。今日 Token 以本机时区从 00:00 统计，只计有时间戳的已完成数值记录，缓存用量单列。新版桌面端可通过官方 Hook 报告任务状态，在「查看用量」面板打开时自动同步可见的 Gemini 额度。关闭额度面板后保留最后可信读数，缺失的数据标为待更新。
 - **两个 DeepSeek 余额卡片**：分别为“课题组”和“个人”预留独立槽位；只调用 DeepSeek 官方余额 GET 接口，不发起模型推理请求。需要在 Windows 环境变量中配置 `DeepSeek_public` 和/或 `DeepSeek_personal`。
 - **可选集群监控**：右侧可切换为四节点 Slurm 资源面板，显示 CPU、内存 GB、GPU 的已分配/总量与数据更新时间。通过已有的 Windows SSH 别名只读查询；默认每 60 秒更新，支持 15–3600 秒并记住设置，失败保留最近可信数据。详见 [集群监控说明](docs/CLUSTER-MONITOR.md)。
 - **AI 娘状态动画**：Codex 使用白发龙娘、ZCode 使用黑发持书形象、Antigravity 使用蓝紫猫耳形象；空闲、工作中和忙碌播放不同动作。角色默认以 144 像素显示，窄卡片自动调整尺寸，套餐与额度区域独立排布。素材随程序离线加载，不增加模型请求；任务超过 3 个仍按原逻辑显示忙碌。参见 [动画素材与行为](docs/MASCOT-ANIMATIONS.md)。
@@ -81,12 +81,12 @@ dist\KV-Agent-Desk.exe --preview-only
 | --- | --- | --- | --- |
 | Codex | 本机 Codex session JSONL | 状态、进行中任务数、当日 Token、已观察到的额度窗口 | Codex 本地记录格式可能变化；未观测到的额度保持未知。 |
 | ZCode | 本机 ZCode SQLite 会话库；已选官方 Coding Plan 的额度 API | 状态、进行中任务数、当日 Token、套餐/额度和重置时间 | 额度刷新依赖当前选中的套餐配置和官方接口可用性。数据库以只读方式打开，不读取消息正文或工具参数。 |
-| Antigravity | 已运行的官方客户端 language server：父级任务摘要、`includeMessages=false` 的 Generator Metadata 和额度摘要 | 去重后的进行中父级任务数、本机会话累计 Token 用量、Gemini 组的 5 小时与周额度 | 会话可能跨日，因此累计 Token 不等于今日消耗；缓存读取单列，不计入输入+输出总数。额度依赖共享摘要接口；旧逐模型额度不当作周额度。 |
+| Antigravity | 兼容的本机语言服务，或新版桌面端的 Hook 和「查看用量」面板。今日 Token 来自桌面本机日志。 | 进行中的任务、本机今日 Token、Gemini 5 小时和周额度 | 用量统计仅覆盖本机日志中已记录的响应。额度面板没有提供可信数据时保留最近读数。 |
 | DeepSeek | 环境变量中的账户 API Key → DeepSeek 官方余额接口 | 账户余额与币种 | 不代表订阅或周额度；两个账户槽位各自独立，缺少 Key 时不发请求。 |
 
-状态更新目标间隔约 2 秒，来源自身的读取耗时会影响实际间隔。Antigravity 任务状态约 2 秒采样、Generator Metadata 约 15 秒采样，额度摘要约 60 秒独立刷新；账户余额和其他供应商额度接口至少间隔 60 秒请求一次。详情见 [隐私与本地数据说明](docs/PRIVACY.md)。
+状态更新目标间隔约 2 秒，来源自身的读取耗时会影响实际间隔。Antigravity 的本机今日用量约每 15 秒读取一次。新版桌面的额度面板约每 5 秒检查一次，兼容语言服务的额度约每 60 秒刷新。详情见 [隐私与本地数据说明](docs/PRIVACY.md)。
 
-新版 Antigravity App 若不再提供旧版语言服务认证，仪表盘会保留最近可信的任务、Token 与 Gemini 额度，并标注待更新。v0.10.5 移除了后台启动 Antigravity CLI 的回退机制，以避免登录过期后弹出浏览器。
+新版 Antigravity 桌面任务状态可在安装后用 `KV-Agent-Desk.exe --install-antigravity-hooks` 接入。请从实际安装目录运行这条命令。它只在 Antigravity 全局 Hook 配置中添加仪表盘自己的监听项，现有 Hook 保留。仪表盘只观察 Hook 触发后收到的任务。额度可打开桌面端模型选择器中的「查看用量」同步，关掉面板后保留最近读数。仪表盘不会后台启动 `agy.exe`。[Antigravity Hook 文档](https://antigravity.google/docs/hooks)
 
 ## 设置与本地数据
 

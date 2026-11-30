@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.6
+
+- Read Gemini quota from the visible Antigravity desktop usage panel. Retain the last reliable values when the panel closes.
+- Support desktop task status from lifecycle hooks and count today's Tokens from timestamped local usage records. Keep automatic CLI launches disabled.
+
 ## 0.10.5
 
 - Remove automatic Antigravity CLI calls that could open a browser when the CLI login had expired. Keep the last reliable dashboard data when the desktop telemetry connection is unavailable.

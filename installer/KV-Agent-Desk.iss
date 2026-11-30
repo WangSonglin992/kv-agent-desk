@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.10.5"
+  #define AppVersion "0.10.6"
 #endif
 #define SetupPayload GetEnv("KV_SETUP_PAYLOAD")
 

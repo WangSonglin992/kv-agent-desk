@@ -204,7 +204,9 @@ class Dashboard:
                                      ("antigravity", "Antigravity", None)):
             try:
                 module = import_module(".adapters." + provider, __package__)
-                adapter = getattr(module, name + "Adapter")(root)
+                adapter_type = getattr(module, name + "Adapter")
+                adapter = (adapter_type(root, state_dir=self.args.state_dir)
+                           if provider == "antigravity" and not self.args.demo else adapter_type(root))
             except Exception:
                 logging.exception("Could not initialise %s adapter", provider)
                 adapter = UnavailableAdapter(provider, name)
@@ -869,6 +871,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--codex-root", type=Path, default=None)
     p.add_argument("--zcode-root", type=Path, default=None)
     p.add_argument("--state-dir", type=Path, default=state_directory())
+    hooks = p.add_mutually_exclusive_group()
+    hooks.add_argument("--install-antigravity-hooks", action="store_true", help="Register desktop task telemetry hooks")
+    hooks.add_argument("--antigravity-hook", choices=("start", "stop"), help=argparse.SUPPRESS)
     return p
 
 
@@ -941,12 +946,72 @@ def _prepare_installed_launch(args: argparse.Namespace) -> bool:
     return False
 
 
+def _antigravity_hook_pipe(stream, handle_id: int, mode: str):
+    if stream is not None:
+        return getattr(stream, "buffer", stream)
+    if os.name != "nt":
+        return None
+    # The Windows GUI build has no Python stdio objects. Hooks give it pipes.
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    get_handle = ctypes.WinDLL("kernel32", use_last_error=True).GetStdHandle
+    get_handle.argtypes = [wintypes.DWORD]
+    get_handle.restype = wintypes.HANDLE
+    handle = get_handle(wintypes.DWORD(handle_id))
+    if handle in (None, ctypes.c_void_p(-1).value):
+        return None
+    flags = os.O_RDONLY if mode == "rb" else os.O_WRONLY
+    return os.fdopen(msvcrt.open_osfhandle(handle, flags | os.O_BINARY), mode)
+
+
+def _run_antigravity_hook(args: argparse.Namespace) -> int:
+    from .adapters.antigravity_hooks import install_hooks, record_event
+
+    if args.install_antigravity_hooks:
+        from .install_location import read_installation
+
+        installed = read_installation()
+        executable = Path(sys.executable).resolve()
+        if (not getattr(sys, "frozen", False) or not installed.registered
+                or executable != (installed.directory / "KV-Agent-Desk.exe").resolve()
+                or args.state_dir.resolve() != state_directory().resolve()):
+            return 1
+        try:
+            install_hooks(executable, args.state_dir.resolve())
+        except (OSError, ValueError):
+            return 1
+        return 0
+
+    try:
+        input_pipe = _antigravity_hook_pipe(sys.stdin, -10, "rb")
+        if input_pipe is not None:
+            limit = 1024 * 1024
+            raw = input_pipe.read(limit + 1)
+            if len(raw) <= limit:
+                record_event(args.antigravity_hook, json.loads(raw), args.state_dir)
+    except Exception:
+        # Telemetry must not block or alter the parent Antigravity task.
+        pass
+    try:
+        output_pipe = _antigravity_hook_pipe(sys.stdout, -11, "wb")
+        if output_pipe is not None:
+            output_pipe.write(b'{"decision":"allow"}\n' if args.antigravity_hook == "stop" else b'{}\n')
+            output_pipe.flush()
+    except OSError:
+        pass
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     from .installer_lifecycle import handle_installer_lifecycle
     installer_result = handle_installer_lifecycle(argv)
     if installer_result is not None:
         return installer_result
     args = parser().parse_args(argv)
+    if args.antigravity_hook or args.install_antigravity_hooks:
+        return _run_antigravity_hook(args)
     if not 1 <= args.port <= 65535 or args.interval < .5 or args.stale_seconds < 0:
         raise SystemExit("Invalid port/interval/stale timeout")
     url = f"http://127.0.0.1:{args.port}"
