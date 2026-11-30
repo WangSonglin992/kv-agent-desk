@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- 截至 2026-11-26，本机版本为 `v0.10.4`，安装路径仍为 `D:\APP\KV-Agent-Desk`。遇到新版 Antigravity 桌面认证时，适配器可用已安装的官方 CLI 读取 Gemini 额度。任务与累计 Token 待新的桌面数据源。参见 `docs/HANDOFF.md`。
+- v0.10.5 移除 Antigravity CLI 后台查询，避免登录失效后反复打开授权页。新版 Antigravity 的任务、累计 Token 和 Gemini 额度仍需可验证的桌面来源。参见 `docs/HANDOFF.md`。
 
 以下为 v0.10.3 集群面板的验收记录。
 

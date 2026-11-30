@@ -86,7 +86,7 @@ dist\KV-Agent-Desk.exe --preview-only
 
 状态更新目标间隔约 2 秒，来源自身的读取耗时会影响实际间隔。Antigravity 任务状态约 2 秒采样、Generator Metadata 约 15 秒采样，额度摘要约 60 秒独立刷新；账户余额和其他供应商额度接口至少间隔 60 秒请求一次。详情见 [隐私与本地数据说明](docs/PRIVACY.md)。
 
-新版 Antigravity App 若不再提供旧版语言服务认证，仪表盘通过 Windows 默认位置的官方 Antigravity CLI（1.1.11 或以上）读取 Gemini 额度和重置时间。CLI 沿用已有登录。桌面任务和累计 Token 仍以最后可信快照显示，并标注待更新。[Antigravity CLI 发布说明](https://antigravity.google/docs/changelog?tab=cli)
+新版 Antigravity App 若不再提供旧版语言服务认证，仪表盘会保留最近可信的任务、Token 与 Gemini 额度，并标注待更新。v0.10.5 移除了后台启动 Antigravity CLI 的回退机制，以避免登录过期后弹出浏览器。
 
 ## 设置与本地数据
 

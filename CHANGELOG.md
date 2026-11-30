@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.5
+
+- Remove automatic Antigravity CLI calls that could open a browser when the CLI login had expired. Keep the last reliable dashboard data when the desktop telemetry connection is unavailable.
+
 ## 0.10.4
 
 - Restore Antigravity's Gemini quota refresh through the official read-only CLI when the running desktop client no longer exposes the legacy local authentication flag. Track quota freshness separately from retained desktop activity and Token usage.
